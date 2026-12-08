@@ -14,7 +14,8 @@ from pathlib import Path
 
 import numpy as np
 from ase.io import read
-from gpaw import GPAW, FermiDirac, Mixer
+from gpaw import FermiDirac, Mixer
+from gpaw.calculator import GPAW      # the original calculator: gpaw.GPAW is a rewrite without attach, wfs, hamiltonian in 26.7
 from gpaw.mpi import world
 
 
