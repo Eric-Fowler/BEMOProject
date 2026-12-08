@@ -1,0 +1,8 @@
+# Exploratory, for wrinkle_detection/alpha_generator.py: one random slab per wrinkle -> curvature features + atom map.
+# Split by whole wrinkle (the v1 file split rows: use  split = "rows"  to reproduce it).
+stage = "alpha"
+out = "data/wrinkles/geom_dataset.h5"
+[args]
+extxyz = "data/all_wrinkle_extxyz"
+split = "wrinkle"
+seed = 0

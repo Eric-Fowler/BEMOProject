@@ -1,0 +1,17 @@
+# Data, results and weights stay out of git; only the README describing the folder is tracked
+/data/*
+!/data/README.md
+*.pt
+
+# LAMMPS
+*.lammps
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+
+# Editor
+.vscode/

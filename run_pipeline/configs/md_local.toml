@@ -1,0 +1,4 @@
+# Local multithreaded LAMMPS run (THREADS=16 by default; set THREADS in the environment to change it).
+stage = "md"
+out = "data/md/local_run"
+positional = ["molecular_dynamics/inputs/in.wrinkle.130nm"]

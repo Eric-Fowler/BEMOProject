@@ -1,0 +1,16 @@
+# Training on an NVIDIA GPU. Set cuda-version to one your driver supports (nvidia-smi shows it).
+#   conda env create -f envs/pinn-gpu.yml
+name: pinn-gpu
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - cuda-version=13.5
+  - pytorch=2.14.*=cuda*
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib
+  - scikit-learn
+  - h5py
+  - ase
+  - jupyterlab

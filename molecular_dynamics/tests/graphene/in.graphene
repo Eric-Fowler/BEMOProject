@@ -1,0 +1,37 @@
+# Flat graphene sheet with AIREBO-M: relax, then 1 ps at 100 K. Run from this folder.
+
+units metal
+dimension 3
+boundary p p f
+atom_style atomic
+
+lattice custom 2.46 &
+    a1 1.0 0.0 0.0 &
+    a2 0.5 0.8660254038 0.0 &
+    a3 0.0 0.0 10.0 &
+    basis 0.0 0.0 0.0 &
+    basis 0.3333333333 0.3333333333 0.0
+
+region box block 0 10 0 10 -0.5 0.5
+create_box 1 box
+create_atoms 1 box
+
+mass 1 12.011
+
+pair_style airebo/morse 3.0
+pair_coeff * * ../../potentials/CH.airebo-m C
+
+neighbor 2.0 bin
+neigh_modify delay 0 every 1 check yes
+
+min_style cg
+minimize 1.0e-10 1.0e-10 1000 10000
+
+thermo 10
+thermo_style custom step atoms pe ke etotal temp
+
+velocity all create 100.0 4928459 mom yes rot no dist gaussian
+fix thermostat all nvt temp 100.0 100.0 0.1
+
+timestep 0.001
+run 1000

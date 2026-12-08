@@ -1,0 +1,15 @@
+# Training and scoring without an NVIDIA GPU.
+#   conda env create -f envs/pinn-cpu.yml
+name: pinn-cpu
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - pytorch=2.14.*=cpu*
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib
+  - scikit-learn
+  - h5py
+  - ase
+  - jupyterlab

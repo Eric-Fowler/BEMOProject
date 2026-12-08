@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wrinkle fit comparison</title>
+<style>
+body{font:15px system-ui;margin:24px;background:#f5f7fa;color:#172536}h1{font-size:25px;margin-bottom:8px}
+section{display:flex;gap:18px;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:6px}select,input{font:inherit;padding:6px}
+canvas{background:white;border:1px solid #d8dfe8;border-radius:8px;width:100%;height:340px}
+.plots{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wide{grid-column:1/-1;height:400px}
+table{border-collapse:collapse;background:white;width:100%;margin-top:16px}td,th{text-align:right;padding:9px;border-bottom:1px solid #e1e6ed}th:first-child,td:first-child{text-align:left}
+p{max-width:1050px;line-height:1.5}.hint{font-size:13px;color:#536176}@media(max-width:750px){.plots{grid-template-columns:1fr}table{font-size:12px}td,th{padding:5px}}
+</style>
+<h1>Wrinkle representations</h1>
+<p>Compare fits of x(t) and z(t) to unsmoothed, depth-averaged atom strips. The parameter t is normalized distance along the original x–z curve. The region bounds refer to x in the reference frame.</p>
+<section>
+<label>Frame and region<select id="region"></select></label>
+<label>Paired comparison budget<select id="budget"></select></label>
+<label>Geometry view<select id="method"></select></label>
+<label>X method<select id="xmethod"></select></label>
+<label>X amplitudes<select id="xbudget"></select></label>
+<label>Z method<select id="zmethod"></select></label>
+<label>Z amplitudes<select id="zbudget"></select></label>
+<label>Translate fitted curve in x (Å)<input id="shift" type="number" value="0" step="1"></label>
+</section>
+<p id="status"></p>
+<div class="plots"><canvas id="shape" class="wide"></canvas><canvas id="xplot"></canvas><canvas id="zplot"></canvas></div>
+<h2>Bond length along t</h2>
+<section><label>Bond orientation<select id="bondgroup"><option>All orientations</option><option>Reference y-oriented</option><option>Reference diagonal +</option><option>Reference diagonal -</option></select></label>
+<label>Bond fit method<select id="bondmethod"></select></label>
+<label>Bond amplitude budget<select id="bondbudget"></select></label>
+<label><span>Individual bonds</span><input id="bondraw" type="checkbox" checked></label>
+<button id="bondregion" hidden>Show geometry region with bond data</button></section>
+<p id="bondstatus"></p><canvas id="bondplot"></canvas>
+<p class="hint">Red: selected mean bond-length fit. Black dots: bin means. Blue band: 5th–95th percentile of individual bonds, not a confidence interval. Green shading: wrinkle core. Bond controls are independent of geometry. Local fits focus on the core and extrapolate straight tails; global fits use the full observed bin range with constant continuation beyond it. All bond errors are in-sample; extra coefficients can fit noise.</p>
+<div class="plots"><canvas id="errors" class="wide"></canvas></div>
+<div style="overflow-x:auto"><table><thead><tr><th>Method</th><th>Representation</th><th>RMS (Å)</th><th>Max (Å)</th><th>Held-out RMS (Å)</th><th>Crest Δ (Å)</th><th>Length Δ (%)</th></tr></thead><tbody id="metrics"></tbody></table></div>
+<p class="hint">Black: original strip curve. Gray dots: atoms. Colors: fitted curves. Axes scale independently. The x shift moves fits only; metrics stay relative to the unshifted fit. Error curves use the original parameter correspondence, not closest-point distance.</p>
+<p class="hint">Held-out results omit every fourth interior strip, but parameter locations come from the full curve. This tests interpolation, not independent physical prediction. Fourier/wavelets use a 512-point resampling with periodic endpoint-detrended residuals. Wavelet support indices and spline knot positions are additional metadata, not counted as amplitudes. Crops change the target, so compare methods within each region.</p>
+<script>
+const DATA=__COMPARISON_DATA__;
+const $=id=>document.getElementById(id), colors=['#286bb5','#df7922','#339058','#c54858','#9464bb','#877348'];
+DATA.cases.forEach((c,i)=>$('region').add(new Option(c.label,i)));
+$('region').value=String(DATA.cases.length-1);
+const bondCases=DATA.bond_profiles?.cases||[];
+if(bondCases.length){const last=bondCases[bondCases.length-1];const index=DATA.cases.findIndex(c=>c.frame===last.frame&&c.label===last.label);if(index>=0)$('region').value=String(index);}
+const methods=[...new Set(DATA.cases[0].fits.map(f=>f.method))];
+$('method').add(new Option('Independent x and z','mixed'));$('method').add(new Option('Compare paired methods','all'));methods.forEach(m=>$('method').add(new Option(m,m)));
+for(const id of ['xmethod','zmethod']){methods.forEach(m=>$(id).add(new Option(m,m)));$(id).value='Cubic spline';}
+function selected(){const c=DATA.cases[+$('region').value];return [c,c.fits.filter(f=>f.budget===+$('budget').value)];}
+function setBudgets(){let old=+$('budget').value||34;$('budget').replaceChildren();
+const options=[...new Set(DATA.cases[+$('region').value].fits.map(f=>f.budget))];
+options.forEach(b=>$('budget').add(new Option(b,b)));$('budget').value=options.includes(old)?old:options[0];
+for(const id of ['xbudget','zbudget']){let old=+$(id).value||17;$(id).replaceChildren();options.forEach(b=>$(id).add(new Option(b/2,b/2)));$(id).value=options.includes(2*old)?old:options[0]/2;}draw();}
+function plot(id,series,title,xlabel,ylabel,span=null){
+const canvas=$(id),dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+canvas.width=w*dpr;canvas.height=h*dpr;const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+const pts=series.flatMap(s=>s.points).filter(p=>p.every(Number.isFinite));if(!pts.length)return;
+let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;for(const [x,y]of pts){xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);}
+const dx=Math.max(xmax-xmin,1e-6),dy=Math.max(ymax-ymin,1e-6);xmin-=.035*dx;xmax+=.035*dx;ymin-=.08*dy;ymax+=.08*dy;
+const left=68,right=20,top=36,bottom=44;const X=x=>left+(x-xmin)/(xmax-xmin)*(w-left-right),Y=y=>h-bottom-(y-ymin)/(ymax-ymin)*(h-top-bottom);
+ctx.font='12px system-ui';ctx.fillStyle='#172536';ctx.fillText(title,14,21);
+if(span){ctx.fillStyle='rgba(40,145,65,.09)';ctx.fillRect(X(span[0]),top,X(span[1])-X(span[0]),h-top-bottom);}
+for(let i=0;i<=5;i++){let x=xmin+(xmax-xmin)*i/5,y=ymin+(ymax-ymin)*i/5;ctx.strokeStyle='#e7ecf2';ctx.beginPath();ctx.moveTo(X(x),top);ctx.lineTo(X(x),h-bottom);ctx.moveTo(left,Y(y));ctx.lineTo(w-right,Y(y));ctx.stroke();ctx.fillStyle='#536176';ctx.fillText(x.toFixed(2),X(x)-12,h-bottom+18);ctx.fillText(y.toFixed(2),5,Y(y)+4);}
+for(const s of series){ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.globalAlpha=s.alpha??1;ctx.lineWidth=s.width||1.5;ctx.beginPath();s.points.forEach(([x,y],i)=>{if(s.dots){ctx.moveTo(X(x)+1.2,Y(y));ctx.arc(X(x),Y(y),1.2,0,2*Math.PI);}else if(i===0)ctx.moveTo(X(x),Y(y));else ctx.lineTo(X(x),Y(y));});if(s.band){ctx.closePath();ctx.fill();}else if(s.dots)ctx.fill();else ctx.stroke();}
+ctx.globalAlpha=1;ctx.fillStyle='#172536';ctx.fillText(xlabel,w/2,h-7);ctx.save();ctx.translate(13,h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ylabel,0,0);ctx.restore();}
+function drawBonds(c){
+const b=bondCases.find(b=>b.frame===c.frame&&b.label===c.label),alternative=bondCases.find(b=>b.frame===c.frame);
+$('bondplot').hidden=!b;for(const id of ['bondgroup','bondraw','bondmethod','bondbudget'])$(id).disabled=!b;$('bondregion').hidden=!!b||!alternative;
+if(!b){$('bondstatus').textContent=alternative?'Bond data is available for '+alternative.label+'. Select that geometry region to use the same t.':'No bond profile embedded for this frame. Run bond_profile.py to add it.';return;}
+const p=b.profiles.find(p=>p.name===$('bondgroup').value)||b.profiles[0],s=p.summary;
+const available=p.fits||[{...p,method:'Local harmonic',budget:DATA.bond_profiles.amplitudes_per_profile,amplitudes:DATA.bond_profiles.amplitudes_per_profile}];
+for(const [id,key,fallback] of [['bondmethod','method','Local harmonic'],['bondbudget','budget',9]]){const old=$(id).value||fallback,values=[...new Set(available.map(f=>f[key]))];$(id).replaceChildren();values.forEach(v=>$(id).add(new Option(v,v)));$(id).value=values.some(v=>String(v)===String(old))?old:values[0];}
+const fit=available.find(f=>f.method===$('bondmethod').value&&f.budget===+$('bondbudget').value);
+const series=[{points:[...s.map(r=>[r[0],r[3]]),...s.slice().reverse().map(r=>[r[0],r[4]])],color:'#286bb5',alpha:.18,band:true}];
+if($('bondraw').checked)series.push({points:p.raw_t.map((t,i)=>[t,p.raw_length_A[i]]),color:'#738090',alpha:.25,dots:true});
+series.push({points:s.map(r=>[r[0],r[1]]),color:'#172536',dots:true},{points:b.query.map((t,i)=>[t,fit.curve[i]]),color:'#ce3434',width:2});
+plot('bondplot',series,p.name,'t (same geometry region)','3D bond length (Å)',b.core_t);
+$('bondstatus').textContent=`${p.bond_count} reference-neighbor pairs · ${fit.method} · ${fit.amplitudes} bond-fit coefficients · core mean-fit RMS ${fit.core_mean_fit_rms_A.toFixed(4)} Å · individual-bond RMS ${fit.core_individual_rms_A.toFixed(4)} Å (in-sample)`;
+}
+function mixedFit(c){
+const axes=['x','z'].map((axis,i)=>{const f=c.fits.find(f=>f.method===$(axis+'method').value&&f.budget===2*+$(axis+'budget').value);return f?.independent?.[i];});
+if(axes.some(a=>!a))return null;
+const curve=c.query.map((_,i)=>[axes[0].curve[i],axes[1].curve[i]]),error=curve.map((p,i)=>Math.hypot(p[0]-c.truth[i][0],p[1]-c.truth[i][1]));
+const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length),length=a=>a.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-a[i][0],p[1]-a[i][1]),0);
+const held=axes[0].holdout_errors.map((v,i)=>Math.hypot(v,axes[1].holdout_errors[i]));
+return {method:'Independent x/z',description:`x: ${$('xmethod').value} (${axes[0].amplitudes}); z: ${$('zmethod').value} (${axes[1].amplitudes})`,budget:axes[0].amplitudes+axes[1].amplitudes,curve,
+metrics:{rms_A:rms(error),max_A:Math.max(...error),holdout_rms_A:rms(held),crest_error_A:Math.max(...curve.map(p=>p[1]))-Math.max(...c.centers.map(p=>p[1])),length_error_pct:100*(length(curve)/length(c.centers)-1)}};
+}
+function draw(){const[c,fits]=selected(),choice=$('method').value,shift=Number($('shift').value)||0;
+const mixed=choice==='mixed'?mixedFit(c):null,visible=choice==='mixed'?(mixed?[mixed]:[]):fits.filter(f=>choice==='all'||f.method===choice),base={points:c.truth,color:'#172536',width:2};
+for(const id of ['xmethod','zmethod','xbudget','zbudget'])$(id).disabled=choice!=='mixed';$('budget').disabled=choice==='mixed';
+const style=f=>({color:f.method==='Independent x/z'?'#b33780':colors[methods.indexOf(f.method)],width:choice==='all'?1.5:2.5});
+plot('shape',[{points:c.atoms,color:'#aab2bc',dots:true,alpha:.3},base,...visible.map(f=>({...style(f),points:f.curve.map(p=>[p[0]+shift,p[1]])}))],'XZ geometry','x (Å)','z (Å)');
+for(const[axis,id]of [[0,'xplot'],[1,'zplot']])plot(id,[{...base,points:c.truth.map((p,i)=>[c.query[i],p[axis]])},...visible.map(f=>({...style(f),points:f.curve.map((p,i)=>[c.query[i],p[axis]+(axis===0?shift:0)])}))],axis===0?'x(t)':'z(t)','t',axis===0?'x (Å)':'z (Å)');
+plot('errors',visible.map(f=>({...style(f),points:f.curve.map((p,i)=>[c.query[i],Math.hypot(p[0]-c.truth[i][0],p[1]-c.truth[i][1])])})),'Pointwise reconstruction error (before translation)','t','error (Å)');
+$('metrics').replaceChildren();for(const f of (choice==='mixed'?visible:fits)){const row=document.createElement('tr'),cell=document.createElement('td');cell.textContent=f.method;cell.style.color=style(f).color;row.append(cell);const detail=document.createElement('td');detail.textContent=f.description||(f.method==='Polynomial'?`degree ${f.model.degree}`:f.method==='Fourier'?`${f.model.modes} modes + DC + endpoints`:f.method==='Cubic spline'?`${f.model.coefficients.length} coefficients/axis`:`${f.model.indices.length} pairs + endpoints`);row.append(detail);for(const key of ['rms_A','max_A','holdout_rms_A','crest_error_A','length_error_pct']){const td=document.createElement('td');td.textContent=f.metrics[key].toFixed(3);row.append(td);}$('metrics').append(row);}
+$('status').textContent=`${c.bins} material strips · ${c.atom_ids.length} atoms · frame ${c.frame}, step ${c.timestep} · ${visible[0]?.budget||0} scalar amplitudes`+(choice==='mixed'&&!mixed?' · Regenerate the comparison for independent-axis fits.':'');
+drawBonds(c);
+}
+$('bondgroup').addEventListener('change',draw);$('bondraw').addEventListener('change',draw);
+for(const id of ['bondmethod','bondbudget','xmethod','zmethod','xbudget','zbudget'])$(id).addEventListener('change',draw);
+$('bondregion').addEventListener('click',()=>{const[c]=selected(),b=bondCases.find(b=>b.frame===c.frame);if(b){$('region').value=String(DATA.cases.findIndex(c=>c.frame===b.frame&&c.label===b.label));setBudgets();}});
+$('region').addEventListener('change',setBudgets);for(const id of ['budget','method','shift'])$(id).addEventListener('input',draw);window.addEventListener('resize',draw);setBudgets();
+</script></html>

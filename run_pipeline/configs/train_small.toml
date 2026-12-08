@@ -1,0 +1,10 @@
+# BEMO on the small data set of reproduce.ipynb (dft/small_dataset.sh): hold out one DFT frame, train on the others.
+#   BEMO_DATA=data/small/bundle python run_pipeline/run.py train --config run_pipeline/configs/train_small.toml
+# The paper's settings (the defaults of pinn/training.py), except a stronger ridge in the far-field fit: with five training frames
+# instead of about 250, the paper's 1e-7 overfits. 0.01 was chosen by leave-one-out on frames 1-4; frame 5 is the one held out here.
+stage = "train"
+out = "data/pinn/small"
+[args]
+cv_folds = 6       # one frame per fold
+cv_fold = 3        # holds out frame 5
+set = ["far_lstsq_ridge=0.01"]

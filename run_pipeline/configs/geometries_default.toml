@@ -1,0 +1,5 @@
+# The default 130 nm graphene/MoS2 starting structure (10 % compression) -> data/geometries/
+stage = "geometries"
+out = "data/geometries"
+[args]
+strain = 0.10

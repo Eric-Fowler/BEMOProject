@@ -1,0 +1,130 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\title{Carbon Wrinkle Detection from Molecular Dynamics Coordinates}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Input and preprocessing}
+The current workflow processes the LAMMPS trajectory
+\texttt{wrinkle\_130nm.lammpstrj}. Each saved frame contains atom identifiers,
+atom types, and Cartesian coordinates $(x,y,z)$ in \AA. Type~1 identifies
+graphene carbon atoms and type~2 identifies molybdenum (Mo) atoms in the
+MoS$_2$ sheet. Sulfur atoms (type~3) are excluded from detection. The Mo
+plane is used as a reference even though an upper sulfur plane lies between
+Mo and carbon.
+
+Detection uses only $(x,z)$ coordinates. Coordinates are neither smoothed
+nor averaged over $y$, and no periodic wrapping is applied to the matching
+distance. Atom identifiers are retained so that labels can be mapped back
+to the original atoms. The $y$ coordinates are used only for visualization.
+
+\section{Nearest-neighbor matching along $x$}
+For carbon atom $i$, select a Mo atom $j^*(i)$ by minimizing the absolute
+difference in $x$:
+\begin{equation}
+ j^*(i)=\underset{j\in\mathcal{M}}{\operatorname{arg\,min}}
+ \left|x_i^{\mathrm C}-x_j^{\mathrm{Mo}}\right|,
+\end{equation}
+where $\mathcal{M}$ is the set of Mo atoms in the same frame. Matching
+ignores $y$ and $z$. Multiple carbon atoms may select the same Mo atom.
+If distances are exactly tied, the Mo atom with the smallest identifier is
+selected. The implementation sorts Mo atoms by $x$ and uses binary search
+to compare neighboring candidates.
+
+The vertical separation for carbon atom $i$ is
+\begin{equation}
+ d_i=\Delta z_i=z_i^{\mathrm C}-z_{j^*(i)}^{\mathrm{Mo}}.
+\end{equation}
+This is a signed vertical separation, not a Euclidean distance or a
+distance normal to the Mo surface.
+
+\section{Median threshold}
+For each frame independently, calculate the median over all carbon atoms:
+\begin{equation}
+ m=\operatorname{median}_{i\in\mathcal{C}}d_i,
+ \qquad T=1.2m.
+\end{equation}
+The initial wrinkle seeds are
+\begin{equation}
+ s_i=\begin{cases}
+ 1,&d_i>T,\\
+ 0,&d_i\leq T.
+ \end{cases}
+\end{equation}
+The comparison is strict. The current multiplier is $1.2$; the earlier
+implementation used $1.1$. The median is atom-weighted, rather than
+computed from spatial bins.
+
+\section{Left and right tail extension}
+Sort carbon atoms by increasing $x$, breaking equal-$x$ ties by atom
+identifier. Write their separations in that order as $d_{(1)},\ldots,d_{(N)}$.
+Identify each contiguous run of seed atoms in this sequence. Starting at
+its left and right endpoints, extend outward one atom at a time using the
+following rule, where $k$ is the current endpoint and $q=k-1$ or $k+1$ is
+the next candidate:
+\begin{enumerate}
+ \item Stop if $q$ is outside the sequence.
+ \item If $d_{(q)}>d_{(k)}$, stop before adding $q$.
+ \item Otherwise, include $q$ in the wrinkle mask.
+ \item If $d_{(q)}\leq m$, stop; this median-crossing point remains included.
+ \item Otherwise set $k=q$ and continue outward.
+\end{enumerate}
+Equality between neighboring values allows extension. The median stopping
+condition uses $\leq$ because sampled coordinates need not produce a value
+exactly equal to the median. All seed atoms remain selected. The final mask
+is the union of seeds and extended tails; overlapping or adjacent selected
+runs merge in this mask. There is no extension across the periodic boundary.
+
+\section{Framewise processing and visualization}
+The pipeline repeats matching, median estimation, thresholding, and tail
+extension for every saved frame. Labels are restored to the original
+carbon ordering before plotting and exporting. There is no temporal
+tracking or persistence requirement: an atom can enter or leave the
+wrinkle class between frames.
+
+The video shows a carbon top view and a carbon--Mo side view. Wrinkle
+carbon atoms are red, other carbon atoms are gray, and Mo atoms are blue
+in the side view. Plot coordinates are converted to nanometers, whereas
+matching, thresholds, and exported coordinate values remain in \AA.
+Axes are fixed across frames and the side-view vertical scale is expanded.
+With the current defaults, time is $t=0.001\times\text{timestep}$ ps and
+playback is 10 frames per second.
+
+\section{Implementation and outputs}
+\texttt{wrinkle\_pipeline.py} streams trajectory frames and calls
+\texttt{nearest\_mo\_x} from \texttt{plot\_height\_difference.py} and
+\texttt{detect} from \texttt{detect\_wrinkles.py}.
+The standalone \texttt{data\_preprocessing.py} extracts the last frame;
+the video pipeline performs extraction directly for every frame.
+
+The outputs include:
+\begin{itemize}
+ \item An MP4 video and first/last frame preview images.
+ \item A frame-summary CSV containing timestep, time, median, threshold,
+ seed count, and final wrinkle-atom count.
+ \item A final-frame CSV containing each carbon atom's identifier and
+ coordinates, matched Mo identifier, $\Delta z$, seed flag, and wrinkle flag.
+ \item A JSON manifest describing the source, frame count, timing, and method.
+\end{itemize}
+Per-atom CSV labels are exported for the final frame only; the video uses
+labels computed separately for every frame.
+
+\section{Interpretation and limitations}
+This is a geometric heuristic for identifying carbon atoms elevated
+relative to the Mo reference. Common vertical undulations of both layers
+can largely cancel in $\Delta z$. The method does not independently test
+curvature, bonding, or physical stability of a wrinkle.
+Because $y$ is ignored, a matched Mo atom may lie far away along $y$.
+Raw atom-to-atom fluctuations and multiple heights at similar $x$ can
+cause early tail termination and fragmented runs. Consequently, the number
+of contiguous selected runs should not automatically be interpreted as
+the number of physical wrinkles. The $1.2$ multiplier is a user-selected
+parameter, not a calibrated physical criterion.
+
+\end{document}

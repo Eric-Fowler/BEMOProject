@@ -1,0 +1,63 @@
+# Graphene / MoS2 wrinkle nucleation: in.wrinkle.130nm made restartable. Run by molecular_dynamics/run_paper_md.py.
+# Variables: data, vseed (fresh start); restart (continue from this file); nsteps (total); out (folder);
+#   every (restart interval, steps); tlimit (hh:mm:ss). restart.final is written once nsteps is reached.
+# Atom types: 1 = C, 2 = Mo, 3 = S
+
+variable every   index 5000
+variable restart index none
+variable tlimit  index off
+variable resume equal is_file(${restart})
+
+units metal
+dimension 3
+boundary p p f
+atom_style atomic
+processors * * 1
+
+if "${resume} == 0" then "read_data ${data}" else "read_restart ${restart}"
+
+newton on
+
+group graphene type 1
+group mos2     type 2 3
+
+mass 1 12.011
+mass 2 95.95
+mass 3 32.06
+
+# C-C AIREBO-M; Mo/S REBOMoS; C-Mo and C-S LJ 12-6 (12 A cutoff: a reconstruction choice). Many-body coefficients are
+# not stored in restart files, so they are always set here.
+pair_style hybrid airebo/morse 3.0 rebomos lj/cut 12.0
+pair_coeff * * airebo/morse molecular_dynamics/potentials/CH.airebo-m C NULL NULL
+pair_coeff * * rebomos      molecular_dynamics/potentials/MoS.rebomos NULL Mo S
+pair_coeff 1 2 lj/cut 0.001826 4.5 12.0
+pair_coeff 1 3 lj/cut 0.004657 3.3 12.0
+
+neighbor 2.0 bin
+neigh_modify every 1 delay 0 check yes
+
+# LJ 9-3 wall under the MoS2 (paper: sigma 4 A, epsilon 6 meV)
+fix substrate mos2 wall/lj93 zlo EDGE 0.006 4.0 12.0 units box
+
+timestep 0.001
+if "${resume} == 0" then "velocity all create 100.0 ${vseed} mom yes rot no dist gaussian"
+# Nose-Hoover, 100 K (paper); its state is restored from the restart file (same fix ID)
+fix thermostat all nvt temp 100.0 100.0 0.1
+
+compute zmax graphene reduce max z
+compute zmin graphene reduce min z
+variable wrinkle_height equal c_zmax-c_zmin
+thermo 500
+thermo_style custom step time atoms temp pe ke etotal v_wrinkle_height
+
+variable first equal step
+variable chunk equal ${first}
+dump trajectory all custom 500 ${out}/traj.${chunk}.lammpstrj id type x y z
+dump_modify trajectory sort id
+# a continued chunk starts on a frame the previous chunk already wrote
+if "${resume} == 1" then "dump_modify trajectory delay $(v_chunk+1)"
+restart ${every} ${out}/restart.*
+
+timer timeout ${tlimit} every 100
+run ${nsteps} upto
+if "$(step) >= ${nsteps}" then "write_restart ${out}/restart.final" else "write_restart ${out}/restart.$(step)"

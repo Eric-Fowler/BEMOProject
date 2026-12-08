@@ -1,0 +1,9 @@
+# The paper's model (BEMO): one cross-validation fold, 12-15 min on an RTX 4090. For fold K:
+#   python run_pipeline/run.py train --config run_pipeline/configs/train_paper.toml --out data/pinn/bemo_cvK -- --cv-fold K
+# The model and training settings are the defaults of pinn/training.py; change one with e.g. set = ["width=32"].
+stage = "train"
+out = "data/pinn/bemo"
+[args]
+only_recipe = "diffuse"
+extra_labels = ["diffuse=data/pinn/fidelity/small76_diffuse.csv.gz", "diffuse=data/pinn/fidelity/pilot_diffuse.csv.gz",
+                "diffuse=data/pinn/fidelity/tall_diffuse.csv.gz"]
