@@ -24,7 +24,7 @@ It is saved with its output, so you can also just read it.
    The commands replace existing environments called `lammps` or `gpaw`, so rename yours first if you have them.
 2. `conda activate pinn-cpu`, then `jupyter lab reproduce.ipynb` from the root of this repository, and run every cell.
 
-It takes about 30 minutes on 8 cores, almost all of it DFT, and 8 GB of memory. A GPU is not needed. Tested on Linux.
+It takes about 30 minutes on 8 cores, almost all of it DFT, and 8 GB of memory. A GPU is not needed. Tested on Linux; for macOS and Windows, see [envs/README.md](envs/README.md).
 
 ## The paper's results
 

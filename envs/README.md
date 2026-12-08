@@ -6,7 +6,7 @@ and finds `lammps` and `gpaw` by name. Run these commands from the root of the r
 **If you already have an environment called `lammps`, `gpaw` or `analysis`, rename it first** (`conda rename -n gpaw gpaw-old`): `conda create -y` deletes an
 existing environment of the same name without asking.
 
-Tested on Linux (x86-64). The packages are also available for macOS, but we have not run them there. On Windows, use WSL2. The macOS shell (zsh) does not
+The whole notebook is tested on Linux (x86-64). On an Apple Silicon Mac, we have tested the DFT step on one cell with GPAW 26.7.0. On Windows, use WSL2. The macOS shell (zsh) does not
 accept pasted `#` comments by default: run `setopt interactive_comments` before pasting commands from the other READMEs.
 
 | env | for |
